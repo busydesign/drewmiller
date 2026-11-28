@@ -1,13 +1,16 @@
 import { prisma } from "@/lib/db";
 import { decodeHtmlEntities } from "@/lib/listing-import/decode-html";
 import {
-  parseRayWhiteAuction,
   parseRayWhiteInspections,
+  parseRayWhiteSaleEvent,
   type RayWhiteAuction,
   type RayWhiteInspection,
 } from "@/lib/listing-import/parse-inspections";
 import { replaceImportedOpenHomes } from "@/lib/listing-import/save-open-homes";
-import { isRayWhiteListingSold } from "@/lib/listing-import/raywhite-sold";
+import {
+  isDollarPriceLabel,
+  isRayWhiteListingSold,
+} from "@/lib/listing-import/raywhite-sold";
 import { slugify } from "@/lib/slugify";
 import { TEAM_MEMBER_IDS } from "@/lib/team";
 
@@ -51,6 +54,7 @@ type ApiListing = {
   links?: Array<{ url?: string; code?: string }>;
   inspections?: RayWhiteInspection[];
   auction?: RayWhiteAuction | null;
+  setSaleDate?: string | null;
 };
 
 function stripTags(html: string) {
@@ -292,7 +296,7 @@ export async function syncTeamListings(
     const openHomes = isSold
       ? []
       : parseRayWhiteInspections(listing.inspections);
-    const auction = isSold ? null : parseRayWhiteAuction(listing.auction);
+    const auction = isSold ? null : parseRayWhiteSaleEvent(listing);
 
     const streetHint = [
       listing.address?.streetNumber,
@@ -383,6 +387,33 @@ export async function syncTeamListings(
       published: true,
       featured: !isSold,
     };
+
+    if (existing?.importSource === "vaultre.com.au") {
+      const campaignLabel = isSold
+        ? null
+        : isDollarPriceLabel(listedPriceLabel)
+          ? existing.listedPriceLabel
+          : listedPriceLabel;
+      await prisma.listing.update({
+        where: { id: existing.id },
+        data: {
+          listedPriceLabel: campaignLabel,
+          auctionAt: auction?.auctionAt ?? null,
+          auctionLocation: auction?.auctionLocation ?? null,
+          status: status as "FOR_SALE" | "UNDER_OFFER" | "SOLD",
+        },
+      });
+      if (isSold) {
+        await prisma.listingOpenHome.deleteMany({
+          where: { listingId: existing.id },
+        });
+      } else {
+        await replaceImportedOpenHomes(existing.id, openHomes);
+      }
+      updated++;
+      log(`↻ ${existing.address} · campaign times only (${status})`);
+      continue;
+    }
 
     const saved = existing
       ? await prisma.listing.update({

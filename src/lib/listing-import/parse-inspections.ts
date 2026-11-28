@@ -54,6 +54,18 @@ export function parseRayWhiteAuction(
   return { auctionAt, auctionLocation };
 }
 
+/** Deadline sales store the date on `setSaleDate`, not `auction`. */
+export function parseRayWhiteSaleEvent(listing: {
+  auction?: RayWhiteAuction | null;
+  setSaleDate?: string | null;
+}): ParsedAuction | null {
+  const fromAuction = parseRayWhiteAuction(listing.auction);
+  if (fromAuction) return fromAuction;
+  const deadlineAt = parseNzWallDateTime(listing.setSaleDate);
+  if (!deadlineAt) return null;
+  return { auctionAt: deadlineAt, auctionLocation: null };
+}
+
 export function openHomesToIso(homes: ParsedOpenHome[]) {
   return homes.map((home) => ({
     startsAt: home.startsAt.toISOString(),

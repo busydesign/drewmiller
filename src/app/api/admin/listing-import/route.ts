@@ -349,7 +349,12 @@ export async function POST(req: Request) {
       }
     }
 
-    const suburb = suburbFromAddress(address);
+    const preserveMedia = existing?.importSource === "vaultre.com.au";
+    const publishedAddress =
+      preserveMedia && existing ? existing.address : address;
+    const suburb = preserveMedia
+      ? existing?.suburb ?? suburbFromAddress(publishedAddress)
+      : suburbFromAddress(publishedAddress);
     const listedPriceLabel = preview.omitListedPrice
       ? existing?.listedPriceLabel ?? null
       : preview.listedPriceLabel || preview.hints.listedPriceLabel || null;
@@ -448,27 +453,43 @@ export async function POST(req: Request) {
 
     const listingData = {
       slug,
-      title: address,
-      address,
+      title: preserveMedia && existing ? existing.title : publishedAddress,
+      address: publishedAddress,
       suburb,
       status,
       summary,
-      bodyMarkdown: preview.bodyMarkdown || preview.description,
-      bodyHtml: preview.bodyHtml || null,
-      coverImageUrl: galleryUrls[0] || existing?.coverImageUrl || null,
-      bedrooms: preview.hints.bedrooms ?? null,
-      bathrooms: preview.hints.bathrooms ?? null,
-      parking: preview.hints.parking ?? null,
+      bodyMarkdown: preserveMedia
+        ? existing?.bodyMarkdown || preview.bodyMarkdown || preview.description
+        : preview.bodyMarkdown || preview.description,
+      bodyHtml: preserveMedia
+        ? existing?.bodyHtml || preview.bodyHtml || null
+        : preview.bodyHtml || null,
+      coverImageUrl: preserveMedia
+        ? existing?.coverImageUrl || galleryUrls[0] || null
+        : galleryUrls[0] || existing?.coverImageUrl || null,
+      bedrooms: preserveMedia
+        ? existing?.bedrooms ?? preview.hints.bedrooms ?? null
+        : preview.hints.bedrooms ?? null,
+      bathrooms: preserveMedia
+        ? existing?.bathrooms ?? preview.hints.bathrooms ?? null
+        : preview.hints.bathrooms ?? null,
+      parking: preserveMedia
+        ? existing?.parking ?? preview.hints.parking ?? null
+        : preview.hints.parking ?? null,
       propertyType: preview.propertyType || preview.hints.propertyType || null,
       listedPriceLabel,
       listedAt: existing?.listedAt ?? new Date(),
-      sourceUrl: preview.sourceUrl,
-      importSource: preview.source,
+      sourceUrl: preserveMedia
+        ? existing?.sourceUrl || preview.sourceUrl
+        : preview.sourceUrl,
+      importSource: preserveMedia
+        ? existing?.importSource || preview.source
+        : preview.source,
       externalId: externalId || existing?.externalId || null,
       leadAgentId: leadAgent?.id ?? null,
       latitude: geo?.latitude ?? null,
       longitude: geo?.longitude ?? null,
-      seoTitle: `${address} | ${statusLabel} with Drew Miller`,
+      seoTitle: `${publishedAddress} | ${statusLabel} with Drew Miller`,
       seoDescription: (preview.bodyMarkdown || preview.description || "")
         .slice(0, 160)
         .replace(/\s+/g, " "),
@@ -487,7 +508,7 @@ export async function POST(req: Request) {
           where: { id: existing.id },
           data: {
             ...listingData,
-            ...(galleryUrls.length > 0
+            ...(galleryUrls.length > 0 && !preserveMedia
               ? {
                   images: {
                     deleteMany: {},

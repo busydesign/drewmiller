@@ -1,8 +1,8 @@
 import { decodeHtmlEntities } from "@/lib/listing-import/decode-html";
 import {
   openHomesToIso,
-  parseRayWhiteAuction,
   parseRayWhiteInspections,
+  parseRayWhiteSaleEvent,
   type RayWhiteAuction,
   type RayWhiteInspection,
 } from "@/lib/listing-import/parse-inspections";
@@ -52,6 +52,7 @@ type OfficeListing = {
   links?: Array<{ url?: string; code?: string }>;
   inspections?: RayWhiteInspection[];
   auction?: RayWhiteAuction | null;
+  setSaleDate?: string | null;
 };
 
 function cleanText(s: string) {
@@ -114,7 +115,10 @@ function extractInitialState(html: string): Record<string, unknown> | null {
   );
   if (!m?.[1]) return null;
   try {
-    return JSON.parse(m[1]) as Record<string, unknown>;
+    return JSON.parse(m[1].replace(/\bundefined\b/g, "null")) as Record<
+      string,
+      unknown
+    >;
   } catch {
     return null;
   }
@@ -137,6 +141,14 @@ function listingFromState(
   }
 
   const values = Object.values(entities);
+  const sourceFromUrl = sourceUrl.match(/\/([A-Z]+\d+)(?:\/)?(?:\?|#|$)/i)?.[1];
+  if (sourceFromUrl) {
+    const bySourceId = values.find(
+      (row) =>
+        (row.sourceId || "").toUpperCase() === sourceFromUrl.toUpperCase()
+    );
+    if (bySourceId) return bySourceId;
+  }
   if (values.length === 1) return values[0];
 
   // Fallback: richest Active / Current home listing
@@ -205,7 +217,7 @@ export function parseRayWhiteOffice(
   const agentName = agents[0]?.fullName || "Drew Miller";
   const agentMemberId = agents[0]?.memberId ?? null;
   const openHomes = parseRayWhiteInspections(listing.inspections);
-  const auction = parseRayWhiteAuction(listing.auction);
+  const auction = parseRayWhiteSaleEvent(listing);
 
   const summaryBits = [
     headline || null,

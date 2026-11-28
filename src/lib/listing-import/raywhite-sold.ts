@@ -1,3 +1,12 @@
+/** Dollar asking prices from VaultRE packs stay off the public listing. */
+export function isDollarPriceLabel(label?: string | null): boolean {
+  return /\$\s*[\d,]/.test(label || "");
+}
+
+export function isDeadlineSaleLabel(label?: string | null): boolean {
+  return /deadline/i.test(label || "");
+}
+
 /** True when a marketing label is an actual sold result, not “unless sold prior”. */
 export function isSoldPriceLabel(label?: string | null): boolean {
   const value = (label || "").trim();

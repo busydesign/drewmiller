@@ -8,6 +8,7 @@ import {
   metaNameContent,
 } from "@/lib/listing-import/parse-meta";
 import { extractRayWhiteListingRef } from "@/lib/listing-import/raywhite-source-id";
+import { isDollarPriceLabel } from "@/lib/listing-import/raywhite-sold";
 import type { ListingImportPreview } from "@/lib/listing-import/types";
 
 const FETCH_TIMEOUT_MS = 20_000;
@@ -149,9 +150,11 @@ function mergeVaultReWithRayWhite(
   vault: ListingImportPreview,
   rw: ListingImportPreview
 ): ListingImportPreview {
+  const campaignLabel = isDollarPriceLabel(rw.listedPriceLabel)
+    ? null
+    : rw.listedPriceLabel || null;
   return {
     ...vault,
-    propertyAddress: rw.propertyAddress || vault.propertyAddress,
     propertyType: vault.propertyType || rw.propertyType,
     buildingArea: vault.buildingArea || rw.buildingArea,
     landArea: vault.landArea || rw.landArea,
@@ -161,19 +164,19 @@ function mergeVaultReWithRayWhite(
     auctionAt: vault.auctionAt || rw.auctionAt,
     auctionLocation: vault.auctionLocation || rw.auctionLocation,
     sourceUrl: rw.sourceUrl || vault.sourceUrl,
-    listedPriceLabel: null,
-    omitListedPrice: true,
+    listedPriceLabel: campaignLabel,
+    omitListedPrice: !campaignLabel,
     extraLinks: vault.extraLinks,
     galleryUrls: vault.galleryUrls,
     title: vault.title,
     description: vault.description,
     bodyHtml: vault.bodyHtml,
     bodyMarkdown: vault.bodyMarkdown,
-    summary: vault.summary,
+    summary: [vault.summary, campaignLabel].filter(Boolean).join(" · ") || null,
     hints: {
       ...rw.hints,
       ...vault.hints,
-      listedPriceLabel: null,
+      listedPriceLabel: campaignLabel,
       bedrooms: vault.hints.bedrooms ?? rw.hints.bedrooms,
       bathrooms: vault.hints.bathrooms ?? rw.hints.bathrooms,
       parking: vault.hints.parking ?? rw.hints.parking,
@@ -191,12 +194,11 @@ async function fetchVaultRePreview(
 ): Promise<ListingImportPreview> {
   const html = await fetchHtml(sourceUrl);
   const vault = parseVaultRe(html, sourceUrl);
-  const rwRef = extractRayWhiteListingRef(vault.sourceUrl);
-  if (!rwRef) return vault;
+  if (!extractRayWhiteListingRef(vault.sourceUrl)) return vault;
 
   try {
-    const rw = await fetchRayWhiteListingFromApi(rwRef, vault.sourceUrl);
-    if (rw) return mergeVaultReWithRayWhite(vault, rw);
+    const rw = await fetchRayWhitePreview(vault.sourceUrl);
+    return mergeVaultReWithRayWhite(vault, rw);
   } catch {
     /* VaultRE pack is enough to publish; Ray White is optional enrichment */
   }

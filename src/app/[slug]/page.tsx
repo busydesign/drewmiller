@@ -294,6 +294,7 @@ export default async function SlugPage({ params }: Props) {
                     homes={listing.openHomes}
                     auctionAt={listing.auctionAt}
                     auctionLocation={listing.auctionLocation}
+                    priceLabel={listing.listedPriceLabel}
                   />
                   {listingAgents.length > 0 && (
                     <div className="mt-5 space-y-3 border-b border-line pb-4">

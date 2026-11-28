@@ -113,7 +113,9 @@ export function formatAuction(auctionAt: Date, location?: string | null): string
     month: "short",
     timeZone: NZ_TZ,
   }).format(auctionAt);
-  const when = `${day}, ${formatNzTime(auctionAt)}`;
+  const when = isNzMidnight(auctionAt)
+    ? day
+    : `${day}, ${formatNzTime(auctionAt)}`;
   return location ? `${when} · ${location}` : when;
 }
 
@@ -155,12 +157,30 @@ export function fromNzDateTimeLocal(value: string): Date | null {
  */
 export function parseNzWallDateTime(raw?: string | null): Date | null {
   if (!raw) return null;
-  const match = raw
-    .trim()
-    .match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/);
+  const trimmed = raw.trim();
+  const dateOnly = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnly) {
+    const [, year, month, day] = dateOnly;
+    return fromNzDateTimeLocal(`${year}-${month}-${day}T00:00`);
+  }
+  const match = trimmed.match(
+    /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/
+  );
   if (!match) return null;
   const [, year, month, day, hour, minute] = match;
   return fromNzDateTimeLocal(`${year}-${month}-${day}T${hour}:${minute}`);
+}
+
+export function isNzMidnight(date: Date): boolean {
+  const parts = new Intl.DateTimeFormat("en-NZ", {
+    timeZone: NZ_TZ,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const hour = Number(parts.find((part) => part.type === "hour")?.value);
+  const minute = Number(parts.find((part) => part.type === "minute")?.value);
+  return (hour === 0 || hour === 24) && minute === 0;
 }
 
 function aucklandOffsetIso(at: Date): string {

@@ -1,8 +1,8 @@
 import { decodeHtmlEntities } from "@/lib/listing-import/decode-html";
 import {
   openHomesToIso,
-  parseRayWhiteAuction,
   parseRayWhiteInspections,
+  parseRayWhiteSaleEvent,
   type RayWhiteAuction,
   type RayWhiteInspection,
 } from "@/lib/listing-import/parse-inspections";
@@ -61,6 +61,7 @@ type ApiListing = {
   links?: Array<{ url?: string; code?: string }>;
   inspections?: RayWhiteInspection[];
   auction?: RayWhiteAuction | null;
+  setSaleDate?: string | null;
 };
 
 function cleanText(s: string) {
@@ -165,7 +166,7 @@ export function listingToPreview(
   );
 
   const openHomes = parseRayWhiteInspections(listing.inspections);
-  const auction = parseRayWhiteAuction(listing.auction);
+  const auction = parseRayWhiteSaleEvent(listing);
 
   const sold = isRayWhiteListingSold({
     statusCode: listing.statusCode,
@@ -257,9 +258,11 @@ export function listingFromRayWhiteApiJson(json: unknown): ApiListing | null {
 async function fetchListingByRef(
   ref: RayWhiteListingRef
 ): Promise<ApiListing | null> {
-  const field = ref.kind === "sourceId" ? "sourceId" : "id";
+  // Office API rejects `q=sourceId:MRG…` as "Query out of scope".
+  // Numeric listing ids still work; MRG codes fall through to HTML.
+  if (ref.kind === "sourceId") return null;
   const urls = RAYWHITE_API_HOSTS.map(
-    (host) => `${host}/listings?q=${field}:${encodeURIComponent(ref.value)}`
+    (host) => `${host}/listings?q=id:${encodeURIComponent(ref.value)}`
   );
 
   for (const url of urls) {
