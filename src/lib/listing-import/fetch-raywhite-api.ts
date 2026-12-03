@@ -9,7 +9,10 @@ import {
 import { normalizeRayWhiteAgents } from "@/lib/listing-import/raywhite-agents";
 import { isRayWhiteListingSold } from "@/lib/listing-import/raywhite-sold";
 import type { ListingImportPreview } from "@/lib/listing-import/types";
-import type { RayWhiteListingRef } from "@/lib/listing-import/raywhite-source-id";
+import {
+  rayWhiteCanonicalSourceUrl,
+  type RayWhiteListingRef,
+} from "@/lib/listing-import/raywhite-source-id";
 
 export const RAYWHITE_API_HOSTS = [
   "https://rwmairangibay.co.nz/api/proxy/v1",
@@ -184,7 +187,7 @@ export function listingToPreview(
 
   return {
     source: "raywhite.co.nz",
-    sourceUrl,
+    sourceUrl: rayWhiteCanonicalSourceUrl(sourceUrl, listing),
     title: headline || propertyAddress,
     propertyAddress,
     description: [headline, bodyMarkdown].filter(Boolean).join("\n\n") || null,
@@ -297,14 +300,5 @@ export async function fetchRayWhiteListingFromApi(
 ): Promise<ListingImportPreview | null> {
   const listing = await fetchListingByRef(ref);
   if (!listing) return null;
-  const pastedHasRef =
-    (listing.id != null && sourceUrl.includes(String(listing.id))) ||
-    Boolean(
-      listing.sourceId &&
-        sourceUrl.toUpperCase().includes(listing.sourceId.toUpperCase())
-    );
-  const canonical = pastedHasRef
-    ? sourceUrl
-    : listing.links?.find((link) => link.code === "PRL")?.url || sourceUrl;
-  return listingToPreview(listing, canonical);
+  return listingToPreview(listing, sourceUrl);
 }

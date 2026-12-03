@@ -7,7 +7,10 @@ import {
   listingToPreview,
   rayWhiteApiListingFromUnknown,
 } from "@/lib/listing-import/fetch-raywhite-api";
-import { extractRayWhiteListingRef } from "@/lib/listing-import/raywhite-source-id";
+import {
+  extractRayWhiteListingRef,
+  extractRayWhiteNumericId,
+} from "@/lib/listing-import/raywhite-source-id";
 import {
   applyAdminListingStatus,
   listingAdminSelect,
@@ -212,8 +215,28 @@ export async function POST(req: Request) {
     process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 
     const listingRef = extractRayWhiteListingRef(url);
+    const existingForAssets = listingId
+      ? await prisma.listing.findUnique({
+          where: { id: listingId },
+          select: {
+            coverImageUrl: true,
+            images: { select: { url: true }, take: 5, orderBy: { sortOrder: "asc" } },
+          },
+        })
+      : null;
+    const numericId =
+      extractRayWhiteNumericId(
+        url,
+        existingForAssets?.coverImageUrl,
+        ...(existingForAssets?.images.map((image) => image.url) || [])
+      ) || (listingRef?.kind === "id" ? listingRef.value : null);
     const clientListing = rayWhiteApiListingFromUnknown(body.sourceListing);
-    if (clientListing && listingRef && !apiListingMatchesRef(clientListing, listingRef)) {
+    if (
+      clientListing &&
+      listingRef &&
+      !listingId &&
+      !apiListingMatchesRef(clientListing, listingRef)
+    ) {
       return NextResponse.json(
         { error: "That Ray White payload does not match the pasted URL." },
         { status: 400 }
@@ -225,11 +248,11 @@ export async function POST(req: Request) {
       : null;
     if (!preview) {
       try {
-        preview = await fetchListingPreview(url);
+        preview = await fetchListingPreview(url, { numericId });
       } catch (err) {
         const existing = await findExistingListing({ listingId, sourceUrl: url });
         if (existing) {
-          if (mode === "preview") {
+          if (mode === "preview" && !listingId) {
             const fromDb = await previewFromExistingListing(existing.id);
             return NextResponse.json({
               preview: fromDb,
@@ -239,28 +262,52 @@ export async function POST(req: Request) {
           }
           const fallbackStatus =
             statusOverride ?? toAdminListingStatus(existing.status);
-          if (fallbackStatus === "SOLD" || fallbackStatus === "WITHDRAWN") {
+          if (
+            !listingId &&
+            (fallbackStatus === "SOLD" || fallbackStatus === "WITHDRAWN")
+          ) {
             await applyAdminListingStatus(existing, fallbackStatus);
+            return NextResponse.json({
+              ok: true,
+              slug: existing.slug,
+              id: existing.id,
+              source: "already-published",
+              images: 0,
+              updated: true,
+              alreadyPublished: true,
+              agents: [],
+            });
           }
-          return NextResponse.json({
-            ok: true,
-            slug: existing.slug,
-            id: existing.id,
-            source: "already-published",
-            images: 0,
-            updated: true,
-            alreadyPublished: true,
-            agents: [],
-          });
+          if (!listingId && mode === "publish") {
+            return NextResponse.json({
+              ok: true,
+              slug: existing.slug,
+              id: existing.id,
+              source: "already-published",
+              images: 0,
+              updated: true,
+              alreadyPublished: true,
+              agents: [],
+            });
+          }
         }
         const blocked =
           err instanceof Error &&
-          /403|blocked|cloudfront|could not load that page/i.test(err.message);
-        throw blocked
-          ? new Error(
-              "Ray White blocked this website from reading that page. If the property is already on Current listings, you’re done. If it’s new, try the short office link (rwmairangibay.co.nz/MRG…)."
-            )
-          : err;
+          /403|blocked|cloudfront|could not load that page|query out of scope/i.test(
+            err.message
+          );
+        if (blocked) {
+          return NextResponse.json(
+            {
+              error:
+                "Ray White blocked this website from reading that page. Use the full property URL (…/house/3612443) if you have it, then try Refresh again.",
+              code: "RAYWHITE_BLOCKED",
+              numericId,
+            },
+            { status: 403 }
+          );
+        }
+        throw err;
       }
     }
     if (mode === "preview") {
@@ -479,9 +526,11 @@ export async function POST(req: Request) {
       propertyType: preview.propertyType || preview.hints.propertyType || null,
       listedPriceLabel,
       listedAt: existing?.listedAt ?? new Date(),
-      sourceUrl: preserveMedia
-        ? existing?.sourceUrl || preview.sourceUrl
-        : preview.sourceUrl,
+      sourceUrl: extractRayWhiteNumericId(preview.sourceUrl)
+        ? preview.sourceUrl
+        : preserveMedia
+          ? existing?.sourceUrl || preview.sourceUrl
+          : preview.sourceUrl,
       importSource: preserveMedia
         ? existing?.importSource || preview.source
         : preview.source,

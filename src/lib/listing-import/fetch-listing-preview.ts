@@ -7,7 +7,10 @@ import {
   metaContent,
   metaNameContent,
 } from "@/lib/listing-import/parse-meta";
-import { extractRayWhiteListingRef } from "@/lib/listing-import/raywhite-source-id";
+import {
+  extractRayWhiteListingRef,
+  extractRayWhiteNumericId,
+} from "@/lib/listing-import/raywhite-source-id";
 import { isDollarPriceLabel } from "@/lib/listing-import/raywhite-sold";
 import type { ListingImportPreview } from "@/lib/listing-import/types";
 
@@ -78,14 +81,23 @@ function rayWhiteHtmlCandidates(
 }
 
 async function fetchRayWhitePreview(
-  sourceUrl: string
+  sourceUrl: string,
+  opts?: { numericId?: string | null }
 ): Promise<ListingImportPreview> {
   const listingRef = extractRayWhiteListingRef(sourceUrl);
+  const numericId =
+    opts?.numericId ||
+    extractRayWhiteNumericId(sourceUrl) ||
+    (listingRef?.kind === "id" ? listingRef.value : null);
+  const apiRef: ReturnType<typeof extractRayWhiteListingRef> = numericId
+    ? { kind: "id", value: numericId }
+    : listingRef;
 
   // Office HTML is often blocked from Railway IPs. The JSON API is the
-  // reliable source for paste-and-publish.
-  if (listingRef) {
-    const apiPreview = await fetchRayWhiteListingFromApi(listingRef, sourceUrl);
+  // reliable source for paste-and-publish. MRG codes are out of scope;
+  // numeric ids (from /house/3612443 or CDN H-ids) still work.
+  if (apiRef) {
+    const apiPreview = await fetchRayWhiteListingFromApi(apiRef, sourceUrl);
     if (apiPreview) return apiPreview;
   }
 
@@ -206,7 +218,8 @@ async function fetchVaultRePreview(
 }
 
 export async function fetchListingPreview(
-  sourceUrl: string
+  sourceUrl: string,
+  opts?: { numericId?: string | null }
 ): Promise<ListingImportPreview> {
   const trimmed = sourceUrl.trim();
   if (!/^https?:\/\//i.test(trimmed)) {
@@ -222,7 +235,7 @@ export async function fetchListingPreview(
 
   // Prefer Ray White — richest source for Drew’s listings
   if (source === "raywhite.co.nz") {
-    return fetchRayWhitePreview(trimmed);
+    return fetchRayWhitePreview(trimmed, opts);
   }
 
   if (source === "vaultre.com.au") {

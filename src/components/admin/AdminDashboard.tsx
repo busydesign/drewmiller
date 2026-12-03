@@ -16,6 +16,10 @@ import {
 } from "@/lib/listing-status";
 import { labelForListingLink } from "@/lib/listing-links";
 import {
+  extractRayWhiteNumericId,
+  rayWhiteListingApiUrls,
+} from "@/lib/listing-import/raywhite-source-id";
+import {
   formatOpenHome,
   nextOpenHomeLabel,
   toNzDateTimeLocal,
@@ -238,6 +242,33 @@ export function AdminDashboard({
     }
   }
 
+  async function fetchRayWhiteListingInBrowser(
+    numericId: string | null | undefined,
+    sourceUrl: string,
+    coverImageUrl?: string | null
+  ) {
+    const id =
+      numericId || extractRayWhiteNumericId(sourceUrl, coverImageUrl || "");
+    if (!id) return null;
+    for (const apiUrl of rayWhiteListingApiUrls(id)) {
+      try {
+        const res = await fetch(apiUrl, {
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
+        if (!res.ok) continue;
+        const json = (await res.json()) as {
+          data?: Array<{ value?: Record<string, unknown> }>;
+        };
+        const listing = json.data?.[0]?.value;
+        if (listing && listing.id) return listing;
+      } catch {
+        /* CORS or network — try the next host */
+      }
+    }
+    return null;
+  }
+
   async function postListingImport(payload: Record<string, unknown>) {
     const res = await fetch("/api/admin/listing-import", {
       method: "POST",
@@ -246,6 +277,8 @@ export function AdminDashboard({
     });
     const data = (await res.json()) as {
       error?: string;
+      code?: string;
+      numericId?: string | null;
       preview?: Record<string, unknown>;
       slug?: string;
       images?: number;
@@ -253,6 +286,21 @@ export function AdminDashboard({
       alreadyPublished?: boolean;
       agents?: Array<{ name: string }>;
     };
+    if (
+      !res.ok &&
+      data.code === "RAYWHITE_BLOCKED" &&
+      !payload.sourceListing
+    ) {
+      const sourceUrl = String(payload.url || "");
+      const listing = await fetchRayWhiteListingInBrowser(
+        data.numericId,
+        sourceUrl,
+        typeof payload.coverImageUrl === "string" ? payload.coverImageUrl : null
+      );
+      if (listing) {
+        return postListingImport({ ...payload, sourceListing: listing });
+      }
+    }
     if (!res.ok) throw new Error(data.error || "Import failed");
     return data;
   }
@@ -286,6 +334,7 @@ export function AdminDashboard({
     url?: string;
     agentIds?: string[];
     status?: AdminListingStatus;
+    coverImageUrl?: string | null;
   }) {
     const publishUrl = (opts?.url ?? url).trim();
     if (!publishUrl) return;
@@ -316,6 +365,7 @@ export function AdminDashboard({
         listingId: opts?.listingId || undefined,
         agentIds: agentIds.length > 0 ? agentIds : undefined,
         status,
+        coverImageUrl: opts?.coverImageUrl || undefined,
       });
       const agentLabel = Array.isArray(data.agents)
         ? data.agents.map((a: { name: string }) => a.name).join(" · ")
@@ -948,6 +998,7 @@ export function AdminDashboard({
                                 publishImport({
                                   listingId: listing.id,
                                   url: listing.sourceUrl || undefined,
+                                  coverImageUrl: listing.coverImageUrl,
                                 })
                               }
                               disabled={rowBusy || !listing.sourceUrl}
@@ -1257,6 +1308,7 @@ export function AdminDashboard({
                                     url: editUrl,
                                     agentIds: editAgentIds,
                                     status: editStatus,
+                                    coverImageUrl: listing.coverImageUrl,
                                   })
                                 }
                               >
