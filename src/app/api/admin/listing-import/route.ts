@@ -299,8 +299,9 @@ export async function POST(req: Request) {
         if (blocked) {
           return NextResponse.json(
             {
-              error:
-                "Ray White blocked this website from reading that page. Use the full property URL (…/house/3612443) if you have it, then try Refresh again.",
+              error: numericId
+                ? `Ray White blocked this website from reading listing ${numericId}. Try Refresh again in a moment.`
+                : "Ray White blocked this website from reading that page. Try Refresh again in a moment.",
               code: "RAYWHITE_BLOCKED",
               numericId,
             },

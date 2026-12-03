@@ -9,6 +9,7 @@ import {
 import { normalizeRayWhiteAgents } from "@/lib/listing-import/raywhite-agents";
 import { isRayWhiteListingSold } from "@/lib/listing-import/raywhite-sold";
 import type { ListingImportPreview } from "@/lib/listing-import/types";
+import { fetchRemoteText } from "@/lib/listing-import/fetch-remote";
 import {
   rayWhiteCanonicalSourceUrl,
   type RayWhiteListingRef,
@@ -18,17 +19,6 @@ export const RAYWHITE_API_HOSTS = [
   "https://rwmairangibay.co.nz/api/proxy/v1",
   "https://www.rwmairangibay.co.nz/api/proxy/v1",
 ] as const;
-
-const USER_AGENT =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-
-const FETCH_HEADERS = {
-  "User-Agent": USER_AGENT,
-  Accept: "application/json",
-  "Accept-Language": "en-NZ,en;q=0.9",
-  Referer: "https://rwmairangibay.co.nz/",
-  Origin: "https://rwmairangibay.co.nz",
-};
 
 type ApiAddress = {
   unitNumber?: string;
@@ -269,24 +259,16 @@ async function fetchListingByRef(
   );
 
   for (const url of urls) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const res = await fetch(url, {
-          headers: FETCH_HEADERS,
-          cache: "no-store",
-          // @ts-expect-error Node fetch TLS option used in some runtimes
-          rejectUnauthorized: false,
-        });
-        if (res.ok) {
-          const json = await res.json();
-          const listing = listingFromRayWhiteApiJson(json);
-          if (listing) return listing;
-        }
-        if (![403, 429, 500, 502, 503].includes(res.status)) break;
-      } catch {
-        /* retry CloudFront / TLS blips */
-      }
-      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+    const remote = await fetchRemoteText(url, {
+      accept: "application/json",
+      referer: "https://rwmairangibay.co.nz/",
+    });
+    if (!remote.body) continue;
+    try {
+      const listing = listingFromRayWhiteApiJson(JSON.parse(remote.body));
+      if (listing) return listing;
+    } catch {
+      /* CloudFront HTML or invalid JSON */
     }
   }
 

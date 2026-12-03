@@ -11,13 +11,9 @@ import {
   extractRayWhiteListingRef,
   extractRayWhiteNumericId,
 } from "@/lib/listing-import/raywhite-source-id";
+import { fetchRemoteText } from "@/lib/listing-import/fetch-remote";
 import { isDollarPriceLabel } from "@/lib/listing-import/raywhite-sold";
 import type { ListingImportPreview } from "@/lib/listing-import/types";
-
-const FETCH_TIMEOUT_MS = 20_000;
-
-const USER_AGENT =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 function parseGenericMeta(html: string, sourceUrl: string): ListingImportPreview {
   const source = detectListingImportSource(sourceUrl);
@@ -122,40 +118,19 @@ async function fetchRayWhitePreview(
 }
 
 async function fetchHtml(url: string): Promise<string> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        "User-Agent": USER_AGENT,
-        Accept: "text/html,application/xhtml+xml",
-        "Accept-Language": "en-NZ,en;q=0.9",
-        Referer: refererForUrl(url),
-      },
-      cache: "no-store",
-      // @ts-expect-error Node fetch TLS option used in some runtimes
-      rejectUnauthorized: false,
-    });
-    if (!res.ok) {
-      throw new Error(`Could not load that page (${res.status}).`);
-    }
-    const html = await res.text();
-    if (html.length < 800) {
-      throw new Error(
-        "The listing page returned almost no content — Ray White may have blocked the request. Try again in a moment."
-      );
-    }
-    return html;
-  } catch (e) {
-    if (e instanceof Error && e.name === "AbortError") {
-      throw new Error("Request timed out — try again.");
-    }
-    throw e instanceof Error ? e : new Error("Could not fetch listing page");
-  } finally {
-    clearTimeout(timer);
+  const remote = await fetchRemoteText(url, {
+    accept: "text/html,application/xhtml+xml",
+    referer: refererForUrl(url),
+  });
+  if (remote.status && remote.status !== 200) {
+    throw new Error(`Could not load that page (${remote.status}).`);
   }
+  if (remote.body.length < 800) {
+    throw new Error(
+      "The listing page returned almost no content — Ray White may have blocked the request. Try again in a moment."
+    );
+  }
+  return remote.body;
 }
 
 function mergeVaultReWithRayWhite(
