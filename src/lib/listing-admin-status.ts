@@ -8,6 +8,7 @@ export const listingAdminSelect = {
   address: true,
   title: true,
   suburb: true,
+  status: true,
   bedrooms: true,
   bathrooms: true,
   latitude: true,
